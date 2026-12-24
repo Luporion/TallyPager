@@ -23,7 +23,7 @@ constexpr size_t maxPacket = 900;
 constexpr char hexDigits[] = "0123456789abcdef";
 constexpr const char* firmwareFeatures[] = {"usb-config", "chat-ack", "link-stats", "diagnostics",
     "wifi-config", "wifi-discovery", "radio-base", "espnow", "espnow-lr", "ble",
-    "usb-read-settings", "clock", "device-slots", "base-preview", "base-preview-details", "remote-slots", "presentation", "tally-labels"};
+    "usb-read-settings", "clock", "device-slots", "base-preview", "base-preview-details", "remote-slots", "presentation", "tally-labels", "attention"};
 WiFiUDP udp, management;
 IPAddress core;
 String deviceId, name, ssid, password, nonce, session, cue, next, serialLine;
@@ -41,6 +41,10 @@ bool wifiTrial = false, changeWifi = false;
 JsonDocument oldSettings, proposedSettings;
 String insideSource = "off", outsideSource = "off";
 String chatId, shownId, pendingAck, confirmedAck;
+uint32_t attentionNumber = 0, attentionAt = 0, attentionHeard = 0, chatAt = 0;
+bool attentionFull = false, attentionConfirm = false, attentionAcked = false;
+int attentionPhase = 0;
+unsigned chatPage = 0;
 bool requireAck = false;
 std::atomic<uint32_t> wifiLoss{0}, wifiLostAt{0}, wifiDowntime{0};
 std::atomic<int> wifiReason{0};
@@ -192,6 +196,9 @@ void newSession() {
   presentationAt = 0;
   cue = next = "";
   chatId = shownId = "";
+  attentionNumber = attentionHeard = 0;
+  attentionPhase = 0;
+  chatPage = 0;
   requireAck = false;
   lastDiagnostic = 0;
   configCounter = 0;
@@ -293,6 +300,22 @@ void receive(uint32_t now) {
       pendingPing = 0;
     }
     if (session.isEmpty() || count < 5 || fields[3] != session) continue;
+    if (count == 7 && fields[1] == "attention" && sequence &&
+        (fields[5] == "1" || fields[5] == "2") && (fields[6] == "0" || fields[6] == "1")) {
+      char* end = nullptr;
+      uint32_t number = strtoul(fields[4].c_str(), &end, 10);
+      if (!number || *end || number < attentionNumber) continue;
+      if (number != attentionNumber) {
+        attentionNumber = number;
+        attentionAt = displayActivityAt = now;
+        attentionAcked = false;
+        attentionFull = fields[5] == "2";
+        attentionConfirm = fields[6] == "1";
+      }
+      attentionHeard = now;
+      if (attentionAcked) send("TP1|attention_ack|" + deviceId + "|" + session + "|" + String(number));
+      continue;
+    }
     if (sequence && (count == 5 || count == 7) && fields[1] == "display_cfg") {
       handleDisplaySettings(fields, count, now);
       continue;
@@ -384,6 +407,10 @@ void receive(uint32_t now) {
     if (sequence > 0 && number > sequence + 1) missedStates += number - sequence - 1;
     if (pendingAck != newChatId) pendingAck = "";
     if (confirmedAck != newChatId) confirmedAck = "";
+    if (chatId != newChatId || cue != newCue) {
+      chatAt = now;
+      chatPage = 0;
+    }
     chatId = newChatId;
     requireAck = newRequireAck;
     testMode = simulation;
@@ -1017,7 +1044,8 @@ bool showReconnectNotice() {
 void updateBrightness(uint32_t now) {
   uint32_t idle = now - displayActivityAt;
   bool dim = false;
-  if (dimFlags && idle >= safeDimAfter && !baseRole && !diagnostics && chosenSlot < 0 &&
+  bool attentionActive = attentionNumber && !attentionAcked && now - attentionHeard < 1250;
+  if (dimFlags && !attentionActive && idle >= safeDimAfter && !baseRole && !diagnostics && chosenSlot < 0 &&
       modeNotice == ModeNotice::None && sequence && !linkDelayed() && !restartAt &&
       !(textMode == 0 && requireAck && !chatId.isEmpty() && confirmedAck != chatId)) {
     bool insideOn = insideSource != "off", outsideOn = outsideSource != "off";
@@ -1120,6 +1148,41 @@ void drawTallyLabels(bool insideOn, bool outsideOn) {
   display.setTextDatum(top_left);
 }
 
+void drawChat(int y) {
+  auto& display = StickCP2.Display;
+  String text = displayText(cue);
+  if (text.isEmpty()) return;
+  if (text.length() <= 11) {
+    display.setTextSize(3);
+    display.drawString(text, 12, y);
+    return;
+  }
+  display.setTextSize(2);
+  constexpr unsigned columns = 17;
+  constexpr unsigned lineHeight = 16;
+  unsigned rows = (90 - y) / lineHeight;
+  String lines[16];
+  unsigned count = 0;
+  for (unsigned start = 0; start < text.length() && count < 16;) {
+    unsigned end = start, glyphs = 0;
+    while (end < text.length() && glyphs++ < columns) {
+      ++end;
+      while (end < text.length() && (static_cast<uint8_t>(text[end]) & 0xc0) == 0x80) ++end;
+    }
+    if (end < text.length() && text[end] != ' ') {
+      for (unsigned split = end; split > start + 5; --split)
+        if (text[split - 1] == ' ') { end = split - 1; break; }
+    }
+    lines[count++] = text.substring(start, end);
+    start = end;
+    while (start < text.length() && text[start] == ' ') ++start;
+  }
+  unsigned pages = (count + rows - 1) / rows;
+  unsigned first = (chatPage % pages) * rows;
+  for (unsigned i = first; i < min(count, first + rows); ++i)
+    display.drawString(lines[i], 12, y + (i - first) * lineHeight);
+}
+
 void draw() {
   auto& display = StickCP2.Display;
   display.setTextDatum(top_left);
@@ -1177,6 +1240,16 @@ void draw() {
       display.drawString("Adresse: " + radioMac, 5, 50);
       display.drawString(radio::ready() ? "Bereit fuer Windows" : "Funkstart fehlgeschlagen", 5, 74);
     }
+  } else if (attentionPhase == 2) {
+    display.fillScreen(TFT_YELLOW);
+    display.setTextColor(TFT_BLACK);
+    display.setTextDatum(top_center);
+    display.setTextSize(3);
+    display.drawString("ACHTUNG", 120, 45);
+    if (attentionConfirm) {
+      display.setTextSize(2);
+      display.drawString("A: bestaetigen", 120, 83);
+    }
   } else if (diagnostics) {
     display.fillScreen(TFT_BLACK);
     display.setTextColor(TFT_WHITE);
@@ -1215,7 +1288,7 @@ void draw() {
       display.drawString(message, 12, 38);
     } else {
       display.setTextColor(showInside && inside >= 2 ? TFT_BLACK : TFT_WHITE);
-      int y = beamer ? 58 : testMode ? 46 : 28;
+      int y = beamer ? 58 : testMode ? 46 : 24;
       if (textMode != 0) {
         int tally = textMode == 1 ? (showOutside ? outside : inside) : (showInside ? inside : outside);
         display.fillRect(8, y, 224, 30, TFT_BLACK);
@@ -1224,20 +1297,7 @@ void draw() {
         display.setTextDatum(top_center);
         display.drawString(states[tally], 120, y + 3);
         display.setTextDatum(top_left);
-      } else {
-        display.setTextSize(2);
-        String text = displayText(cue);
-        unsigned int lines = (88 - y) / 17;
-        unsigned int columns = 17, lineHeight = 17;
-        if (text.length() > columns * lines) {
-          display.setTextSize(1);
-          columns = 36;
-          lineHeight = 9;
-          lines = (88 - y) / lineHeight;
-        }
-        for (unsigned int i = 0; i < min(text.length(), columns * lines); i += columns)
-          display.drawString(text.substring(i, i + columns), 12, y + (i / columns) * lineHeight);
-      }
+      } else drawChat(y);
       display.setTextSize(1);
       if (textMode == 0 && requireAck && !chatId.isEmpty()) {
         display.setTextColor(TFT_WHITE);
@@ -1251,6 +1311,14 @@ void draw() {
       }
     }
     drawTallyLabels(showInside, showOutside);
+  }
+  if (attentionPhase == 1 && !baseRole && chosenSlot < 0 && modeNotice == ModeNotice::None) {
+    display.fillRoundRect(220, 60, 16, 29, 3, TFT_YELLOW);
+    display.setTextSize(1);
+    display.setTextColor(TFT_BLACK);
+    display.setTextDatum(top_left);
+    display.drawString("!", 226, 65);
+    if (attentionConfirm) display.drawString("A", 226, 76);
   }
   display.endWrite();
 }
@@ -1410,8 +1478,13 @@ void loop() {
     dirty = true;
     displayActivityAt = now;
   }
+  bool attentionActive = attentionNumber && !attentionAcked && now - attentionHeard < 1250;
   if (!handlingProfile && M5.BtnA.wasClicked()) {
-    diagnostics = !diagnostics;
+    if (attentionActive && attentionConfirm) {
+      attentionAcked = true;
+      attentionActive = false;
+      send("TP1|attention_ack|" + deviceId + "|" + session + "|" + String(attentionNumber));
+    } else diagnostics = !diagnostics;
     dirty = true;
   }
   if (!handlingProfile && M5.BtnB.wasClicked() && !diagnostics && sequence && textMode == 0 &&
@@ -1423,6 +1496,14 @@ void loop() {
   if (baseRole && baseCount && now - baseViewAt >= 3500) { baseCount = 0; dirty = true; }
   bool unobstructed = modeNotice == ModeNotice::None && chosenSlot < 0;
   bool normalView = unobstructed && !baseRole && !diagnostics;
+  int phase = 0;
+  if (attentionActive && ((now - attentionAt) / 500) % 2 == 0)
+    phase = attentionFull && now - attentionAt < 5000 ? 2 : 1;
+  if (phase != attentionPhase) { attentionPhase = phase; dirty |= unobstructed; }
+  if (normalView && textMode == 0 && cue.length() > 11) {
+    unsigned page = (now - chatAt) / 3000;
+    if (page != chatPage) { chatPage = page; dirty = true; }
+  }
   int minute = clockSynced ? (clockSeconds + (now - clockAt) / 1000) % 86400 / 60 : -1;
   if (minute != lastMinute) { lastMinute = minute; dirty |= normalView; }
   bool linkChanged = false;
@@ -1458,7 +1539,7 @@ void loop() {
   if (dirty) {
     draw();
     dirty = false;
-  } else if (normalView && linkChanged) {
+  } else if (normalView && linkChanged && attentionPhase != 2) {
     StickCP2.Display.startWrite();
     drawLinkStatus(displayedLink);
     StickCP2.Display.endWrite();

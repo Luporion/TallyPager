@@ -1,12 +1,12 @@
-# TallyPager 0.15.0
+# TallyPager 0.17.1
 
 Tally und Chat für mobile Kameras mit dem M5StickC Plus2. Die Windows-App kann ATEM und vMix direkt lesen oder Tally Arbiter als Quelle verwenden. CameraCue 0.1.4 bleibt als eigener [Build für Tally Arbiter](CameraCue/README.md) verfügbar.
 
 ## Start und Einrichtung
 
-1. Für die portable Variante `TallyPager-Windows-x64.exe` und die benötigten Firmware-ZIPs aus `dist/0.15.0/` in denselben Ordner legen. Für die installierbare Variante `TallyPager-Setup-Windows-x64.exe` starten. Setup installiert die App und die drei Firmwarepakete im Windows-Benutzerkonto und legt einen Startmenüeintrag an. Die App läuft ab Windows 10 Version 2004 und benötigt keine separate .NET-Installation.
+1. Für die portable Variante `TallyPager-Windows-x64.exe` und die benötigten Firmware-ZIPs aus `dist/0.17.1/` in denselben Ordner legen. Für die installierbare Variante `TallyPager-Setup-Windows-x64.exe` starten. Setup installiert die App sowie die reguläre M5Stick-Firmware und die ESP8266-Firmware für ESP-NOW. Die App läuft ab Windows 10 Version 2004 und benötigt keine separate .NET-Installation.
 2. Unter **Stick einrichten/verwalten → USB** den Port, die **Adresse des Basis-Servers** im Kameranetz und den Sticknamen wählen. **Firmware lesen** zeigt die installierte Version und ihre Funktionen. **Firmware auswählen …** öffnet die passenden Pakete für das Gerät. **Stick einrichten** speichert die Einstellungen mit der bereits installierten Firmware.
-3. WLAN-Name und Passwort eingeben oder beide Felder für das gespeicherte WLAN leer lassen. Der Stick benötigt ein 2,4-GHz-WLAN und muss den PC oder die USB-WLAN-Brücke per UDP auf Port 46224 erreichen.
+3. WLAN-Name und Passwort eingeben oder beide Felder für das gespeicherte WLAN leer lassen. Der Stick benötigt ein lokales 2,4-GHz-WLAN und muss den Basis-Server per UDP auf Port 46224 erreichen.
 4. Unter **Externe Verbindungen → Mixer und Zuordnung** die gewünschten Quellen verbinden. Einen Stick in der Tabelle auswählen, pro Ebene Quelle und Eingang wählen und die Zuordnung speichern. **Aus · ausblenden** entfernt Farbe und Quellzeile für diese Ebene. **Innen und außen tauschen** speichert den Tausch sofort. Der Stick zeigt die zugeordnete Quelle an, zum Beispiel `ATEM: LIVE`.
 5. Unter **Regie** einen oder mehrere Sticks auswählen. **Enter** sendet den Inhalt der gerade bearbeiteten Zeile. Jede Zeile hat **Leeren** und **Senden**. **Chat und Next senden** überträgt beide Felder. Einzelaktionen erhalten den jeweils anderen Text pro Stick.
 
@@ -46,13 +46,19 @@ Ab Firmware 0.10.1 zeigt der M5Stick bei einem Wechsel des Funkmodus vor dem Neu
 
 ## Funkmodi und WLAN-Verwaltung
 
+Bei 15 % Akku oder weniger blinkt die Akkuzelle eines verbundenen Pagers rot. Beim ersten gemeldeten Akkustand pro Pager und Programmstart erscheint unterhalb der Geräteliste ein Hinweis, falls der Wert unter dem **Startakku-Richtwert** liegt. Der Richtwert steht im Regie-Tab, beträgt anfangs 50 % und wird lokal gespeichert. Die Prozentanzeige dient als Richtwert für die Vorbereitung der Veranstaltung.
+
+Im Regie-Tab zeigt **Aufmerksamkeit senden** auf den ausgewählten Pagern ab Firmware 0.17.0 einen gelben Indikator rechts. Alternativ lässt sich der ganze Bildschirm kurz gelb blinken. **Bei neuem Chat blinken** und **Bestätigung mit großer Taste A anfordern** sind separat zuschaltbar und starten ausgeschaltet. Unbestätigte Signale mit Bestätigungsanforderung enden nach zwei Minuten. Die Chat-Quittierung über Taste B ist eine eigene Funktion. Längere Chat-Nachrichten erscheinen in großer Schrift auf Seiten, die alle drei Sekunden weiterwechseln.
+
+Bei manueller Auswahl eines COM-Ports unter **Stick einrichten/verwalten → USB** oder **Einstellungen Funkbasis-Modus** liest die App die Gerätedaten. Auf einem Gerät ohne antwortende TallyPager-Firmware versucht sie, Chip und Flashgröße über den Bootloader zu ermitteln. **Firmware auswählen …** verwendet die Geräteerkennung für die kompatiblen Firmwarepakete.
+
 | Modus | Aufbau |
 | --- | --- |
 | **WLAN + UDP** | Verwendet die Windows-Netzwerkadapter. Stick und Basis-Server brauchen ein erreichbares lokales Netz. UDP 46224 trägt Tally, Chat, Status und Quittierungen. |
-| **WLAN-Brücke per USB** | Ein M5StickC Plus2 oder ESP8266MOD mit 4 MB Flash stellt ein eigenes 2,4-GHz-WLAN für bis zu vier Geräte bereit. Der PC tauscht Tally-Daten per USB mit der Brücke aus. Die Kamera-Pager verwenden weiter WLAN + UDP. |
+| **Tally-WLAN (Altmodus)** | Ein M5StickC Plus2 oder ESP8266MOD stellt ein eigenes 2,4-GHz-WLAN für bis zu vier Geräte bereit. Die USB-Verbindung überträgt ausschließlich TallyPager-Daten. |
 | **ESP-NOW** | Ein M5StickC Plus2 oder ESP8266MOD mit 4 MB Flash bleibt per USB als Funkbasis am Regie-PC. Basis und Pager brauchen denselben Kanal und der Pager die Adresse der Funkbasis. |
-| **WLAN-Brücke + ESP-NOW** | Eine ESP8266MOD-Basis bedient WLAN- und ESP-NOW-Pager über denselben USB-Anschluss und Funkkanal. |
-| **ESP-NOW + WLAN + Mumble** | Die ESP8266MOD-Basis bedient Pager und leitet außerdem die Mumble-Verbindungen von bis zu zwei WLAN-Geräten per USB an den Server auf dem PC weiter. |
+| **ESP-NOW + Tally-WLAN (Altmodus)** | Eine ESP8266MOD-Basis bedient WLAN- und ESP-NOW-Pager über denselben USB-Anschluss und Funkkanal. |
+| **ESP-NOW + WLAN + Mumble** | Übergangslösung auf dem ESP8266MOD. Die Basis bedient Pager und leitet die Mumble-Verbindungen von bis zu zwei WLAN-Geräten per USB an den Server auf dem PC weiter. |
 | **ESP-NOW LR** | Gleicher Aufbau mit dem Espressif-LR-Modus auf beiden Geräten. Die Reichweite im Saal muss gemessen werden. |
 | **BLE** | Windows-Bluetooth-LE-Adapter oder USB-BLE-Funkbasis. Unter **Einstellungen Funkbasis-Modus → BLE direkt verbinden** sucht und verbindet die App BLE-Pager über den Windows-Adapter. Eine ESP-NOW-Funkbasis und WLAN-Pager können parallel laufen. |
 
@@ -61,27 +67,29 @@ Die eigenständige Windows-App nutzt die obigen Modi. Die ältere CameraCue-Firm
 In der Tabelle zeigt **Adresse** die IPv4-Adresse bzw. die Bluetooth- oder ESP-NOW-Adresse des Sticks. Bei getrennten Geräten bleibt die letzte bekannte Adresse sichtbar. Unten rechts stehen die aktiven Netzwerkadapter des Basis-Servers und ihre IPv4-Adressen. Ein Klick zeigt die komplette Liste inklusive IPv6 und inaktiver Adapter.
 
 1. **Einstellungen Funkbasis-Modus** öffnen und den USB-Port der Basis wählen. **Firmware lesen** zeigt Modell, Firmware und unterstützte Funktionen. Bei einem M5StickC Plus2 den Funkmodus und gegebenenfalls den Kanal wählen. **Funkbasis einrichten** ändert die Rolle. **Wieder als Pager starten** lädt seine vorhandene Pager-Konfiguration.
-   Für den ESP8266MOD **ESP8266-Firmware auswählen …** drücken und die ausgewählte Version flashen. Ab Version 0.12.0 oben **ESP-NOW**, **WLAN-Brücke** oder **WLAN-Brücke + ESP-NOW** und den Kanal wählen. **Funkbasis einrichten** und danach **Funkbasis verbinden** drücken.
+   Für den ESP8266MOD die USB-Firmware auswählen und flashen. Für den regulären Betrieb oben **ESP-NOW** und den Kanal wählen. **Funkbasis einrichten** und danach **Funkbasis verbinden** drücken.
 2. Einen weiteren Stick für die Kamerarolle per USB verbinden. Unter **Stick einrichten/verwalten → USB** den gewünschten Funkmodus wählen. Bei ESP-NOW und ESP-NOW LR übernimmt die App von einer angeschlossenen Basis deren Adresse und Kanal in die USB-Einrichtung. Bei BLE findet die Basis den Pager automatisch. WLAN-Pager im Gemeinde-LAN können parallel verbunden bleiben.
 3. **Stick einrichten/verwalten → WLAN** funktioniert mit bereits gepaarten Sticks im Modus **WLAN + UDP**. Den Stick oben auswählen und **Einstellungen laden** anklicken. Wenn die Tally-Verbindung fehlt, zuerst **Im WLAN suchen** wählen. Bei gesperrtem Broadcast die Stick-IP aus der Diagnoseansicht eingeben. Die Suche und der direkte Zugriff verwenden UDP 46226 auf dem Stick.
 4. Name, PC-Adresse oder WLAN-Zugangsdaten aktualisieren. Ein leeres WLAN-Feld behält das bisherige WLAN. Das Passwort wird bei der Übertragung verschlüsselt und beim Laden der Einstellungen nicht angezeigt. Neue Netzwerkdaten probiert der Stick bis zu 30 Sekunden aus und speichert sie erst nach Wiederaufbau einer authentifizierten Tally-Verbindung. Bei Fehlschlag stellt er die vorherige Verbindung wieder her. Firmware-Update und Erstpairing erfolgen per USB.
 
 Für den Vergleich kann die Regie den aktiven Funkmodus und die RTT in der Stick-Tabelle ablesen. RSSI bleibt auf WLAN beschränkt. Den gleichen Laufweg und dieselbe Simulation je Modus verwenden. Die RTT misst den Rundlauf des Protokolls. Die sichtbare Umschaltzeit am Display separat erfassen. [Espressif ESP-NOW für ESP-IDF 4.4](https://docs.espressif.com/projects/esp-idf/en/v4.4.8/esp32/api-reference/network/esp_now.html) · [Espressif Wi-Fi Long Range](https://docs.espressif.com/projects/esp-idf/en/v4.4.8/esp32/api-guides/wifi.html)
 
-### Separates Pager-WLAN mit USB-Brücke
+### Bestehendes Tally-WLAN verwalten
 
-1. Die Brücke per USB am Regie-PC anschließen und unter **Einstellungen Funkbasis-Modus** den COM-Port wählen. Für den M5Stick **M5Stick-Brücken-Firmware auswählen …** verwenden. Für den ESP8266MOD **ESP8266-Firmware auswählen …** verwenden. Danach beim ESP8266 oben **WLAN-Brücke** oder **WLAN-Brücke + ESP-NOW** auswählen und **Funkbasis einrichten** drücken.
+Für den regulären Betrieb sind **ESP-NOW** oder **WLAN + UDP** über einen eigenen Access Point oder die WLAN-Karte des PCs vorgesehen. Die bisherigen Tally-WLAN-Modi bleiben für bestehende Geräte und ältere Firmwarepakete verfügbar. Die allgemeine IP-Verbindung über eine ESP-USB-Funkbasis ist noch offen.
+
+1. Die bisherige Basis per USB am Regie-PC anschließen und unter **Einstellungen Funkbasis-Modus** den COM-Port wählen. Über **Firmware lesen** lässt sich der aktive Altmodus prüfen. Beim M5Stick ist das Tally-WLAN eine separate Firmware-Art, die über die USB-Firmware-Auswahl erreichbar ist.
 2. Oben **Funkbasis verbinden** anklicken. Die Brücke stellt ein eigenes 2,4-GHz-WLAN mit gerätespezifischem Namen bereit. Standardmäßig schützt ein automatisch erzeugtes, gespeichertes WPA2-Passwort den Hotspot. Die App zeigt diese Daten auch beim ESP8266 ohne Display. Der Windows-PC bleibt für Tally per USB angeschlossen. ATEM und vMix bleiben über die gewohnte PC-Netzwerkverbindung erreichbar.
 3. **In Stick-Einrichtung übernehmen** füllt Modus, WLAN-Name, Passwort und Basis-Server aus. Den Pager zusätzlich per USB anschließen, seinen COM-Port wählen und **Stick einrichten** drücken. Bereits installierte Pager-Firmware mit WLAN + UDP genügt. Als Basis-Server ist im separaten WLAN `192.168.4.1` eingetragen. In der Gerätetabelle erscheint der Empfangsweg **WLAN-Brücke**.
 4. Ein zusätzlicher Geräteprofilplatz am Pager kann das bisherige Gemeinde-WLAN behalten. Der Hotspot unterstützt Kanal 1, 6 oder 11. Beim Kanalwechsel startet die Basis neu. Im Kombimodus müssen auch alle ESP-NOW-Pager auf dem neuen Kanal funken. Der ESP8266 verwendet in diesem Modus die MAC-Adresse seines Hotspots für ESP-NOW. Wer vom bisherigen reinen ESP-NOW-Modus wechselt, übernimmt die jetzt angezeigte Basisadresse in die ESP-NOW-Profile.
 
-Ab ESP8266-Firmware 0.14.0 lässt sich unter **WLAN-Brücke → WLAN-Schutz (ESP82)** ein eigenes WPA2-Passwort mit 8 bis 63 druckbaren ASCII-Zeichen einstellen oder ein offenes WLAN wählen. Das funktioniert auch im Kombimodus. **WLAN-Schutz speichern** startet die Brücke neu. Anschließend die WLAN-Pager mit den neuen Zugangsdaten einrichten. Über **WPA2 · automatisches Passwort** lässt sich das ursprüngliche automatisch erzeugte Passwort wieder aktivieren.
+Mit der ESP8266-Firmware **0.14.0 oder 0.15.0** lässt sich beim Hotspot unter **WLAN-Schutz (ESP82)** ein eigenes WPA2-Passwort mit 8 bis 63 druckbaren ASCII-Zeichen einstellen oder ein offenes WLAN wählen. Das funktioniert auch im Kombimodus. **WLAN-Schutz speichern** startet die Basis neu. Anschließend die WLAN-Pager mit den neuen Zugangsdaten einrichten. Über **WPA2 · automatisches Passwort** lässt sich das ursprüngliche automatisch erzeugte Passwort wieder aktivieren.
 
 Bei verbundener Brücke können bereits aktive Pager weiter über **Stick einrichten/verwalten → WLAN** verwaltet werden. Die separate WLAN-Suche über Windows durchsucht die Netzwerke des PCs. Um den M5Stick mit Brücken-Firmware wieder als Pager oder ESP-NOW-/BLE-Funkbasis zu verwenden, die Brücke in Windows trennen und unter **Stick einrichten/verwalten → USB → Firmware auswählen …** den Typ **M5StickC Plus2 · Pager und Funkbasis** flashen.
 
 ### Mumble und ESP-NOW auf demselben ESP82
 
-1. Windows-App und ESP8266-Firmware auf **0.15.0** oder neuer aktualisieren. Im Tab **Einstellungen Funkbasis-Modus** den ESP82 per USB auswählen und über **ESP8266-Firmware auswählen …** eine Version **mit Mumble** flashen.
+1. Im Tab **Einstellungen Funkbasis-Modus** den ESP82 per USB auswählen und über **Firmware auswählen …** die Archivversion **0.15.0 · mit Mumble** flashen. Die Windows-App 0.16.0 unterstützt diese Firmware weiterhin.
 2. **ESP-NOW + WLAN + Mumble** auswählen, den bisherigen Funkkanal (1, 6 oder 11) beibehalten und **Funkbasis einrichten** anklicken. Die Basisadresse und die WLAN-Zugangsdaten bleiben beim Wechsel aus dem bisherigen Kombimodus gleich.
 3. Bei **Mumble-Server am PC** `127.0.0.1` wählen, wenn der Server dort erreichbar ist. Ist der Server nur an die LAN-Adresse des PCs gebunden, diese Adresse auswählen. Mumble muss auf TCP und UDP 64738 lauschen. Anschließend **Funkbasis verbinden** anklicken. TallyPager übernimmt die Weiterleitung im Windows-Programm.
 4. Das Handy mit dem WLAN der Funkbasis verbinden und in Mumble den Server `192.168.4.1` mit Port `64738` eintragen. Die Basis leitet die TLS-Verbindung und die UDP-Sprachpakete weiter. Ein Zertifikat des Servers kann für dessen bisherigen Namen statt der Hotspot-IP ausgestellt sein.
@@ -97,10 +105,12 @@ Unter **Externe Verbindungen → Tally Arbiter** den Host, `Host:Port` oder die 
 | Firmware-Art | Gerät und Einsatz |
 | --- | --- |
 | **M5StickC Plus2 · Pager und Funkbasis** | Normaler Kamera-Pager mit Display. Neuere Versionen unterstützen auch die USB-Funkbasis für ESP-NOW, ESP-NOW LR oder BLE. Mit **Funkbasis einrichten** und **Wieder als Pager starten** lässt sich in dieser Firmware die Rolle wechseln. |
-| **M5StickC Plus2 · WLAN-Brücke** | Separates Pager-WLAN auf einem dedizierten M5Stick, der per USB am Rechner hängt. Beim Rückwechsel zum Kamera-Pager oder zur ESP-NOW-/BLE-Funkbasis wieder die normale M5Stick-Firmware flashen. |
-| **ESP8266MOD · USB-Funkbasis** | Displaylose Basis mit 4 MB Flash. Ältere Pakete unterstützen ESP-NOW. Seit 0.12.0 lassen sich ESP-NOW, WLAN-Brücke und der Kombimodus in derselben Firmware einstellen. |
+| **M5StickC Plus2 · Tally-WLAN (Altmodus)** | Für vorhandene Installationen mit separatem Pager-WLAN. Beim Rückwechsel zum Kamera-Pager oder zur ESP-NOW-/BLE-Funkbasis wieder die normale M5Stick-Firmware flashen. |
+| **ESP8266MOD · USB-Funkbasis** | Displaylose Basis mit 4 MB Flash. Die reguläre Firmware ab 0.16.0 bietet ESP-NOW. Für den früheren Mumble-Notfallmodus steht 0.15.0 in der Versionsauswahl bereit. |
 
 Nach Auswahl des COM-Ports zeigt **Firmware auswählen …** die zum Gerät passenden TallyPager-Pakete. Lokale Versionsordner, bereits geladene Pakete und stabile GitHub-Releases werden berücksichtigt. Pro Firmware-Art steht die neueste verfügbare Version oben und ist vorausgewählt. Ältere Versionen lassen sich bewusst wählen. Bei einem Downgrade weist die App auf mögliche fehlende Funktionen oder abweichende Einstellungen hin und verlangt eine Bestätigung. **Eigenes ZIP auswählen …** ergänzt lokale Wiederherstellungspakete. GitHub-Pakete werden erst bei Bedarf geladen und für die Offline-Nutzung gespeichert. Vor dem Schreiben prüft die App das Paket, die Prüfsummen und den Chip. Nach dem Neustart liest sie Firmware-Art und Version zurück.
+
+Der **Firmware-Changelog** zeigt die Hinweise für die ausgewählte Hardware und Version. Die Hinweise zu den bisherigen TallyPager-Paketen stehen auch offline bereit. Das separate M5-Tally-WLAN-Paket endet mit 0.15.0. Wechselt ein ESP8266 vom alten Kombimodus zu 0.16.0, nutzt seine ESP-NOW-Basis die Stations-MAC. In diesem Fall die neue Funkadresse in die Profile der ESP-NOW-Pager übernehmen. Die ab 0.16.0 gespeicherten Funkkanäle werden getrennt von den Altmodus-Einstellungen gehalten.
 
 CameraCue und M5Mumble sind eigenständige Projekte mit eigenen Installationswegen. Die Versionsauswahl unterstützt TallyPager-ZIPs mit passendem Manifest.
 

@@ -8,7 +8,7 @@ $firmwareBuild = Join-Path $firmwareProject '.pio/pilot-build'
 $bundle = Join-Path $PSScriptRoot 'obj/bundle'
 $firmwarePackage = Join-Path $PSScriptRoot 'obj/firmware-package'
 $tools = Join-Path $PSScriptRoot 'obj/esptool'
-$version = '0.15.0'
+$version = '0.17.1'
 $output = Join-Path $project "dist/$version"
 $zip = Join-Path $tools 'esptool-v5.1.0-windows-amd64.zip'
 $platformHome = if ($env:PLATFORMIO_CORE_DIR) { $env:PLATFORMIO_CORE_DIR } else { Join-Path $env:USERPROFILE '.platformio' }
@@ -18,7 +18,7 @@ if (-not $ReuseFirmware) {
     $env:PLATFORMIO_BUILD_DIR = $firmwareBuild
     $pio = Get-Command pio -ErrorAction SilentlyContinue
     $command = if ($pio) { $pio.Source } else { Join-Path $platformHome 'penv/Scripts/platformio.exe' }
-    & $command run --project-dir $firmwareProject -e tallypager-pilot -e tallypager-esp8266-base -e tallypager-hotspot
+    & $command run --project-dir $firmwareProject -e tallypager-pilot -e tallypager-esp8266-base
     if ($LASTEXITCODE -ne 0) { throw 'Firmware-Build fehlgeschlagen.' }
 }
 
@@ -41,7 +41,6 @@ log4net 3.6.0 — Apache-2.0 — https://logging.apache.org/log4net/
 esptool 5.1.0 — see esptool-LICENSE.txt — https://github.com/espressif/esptool/tree/v5.1.0
 '@ | Set-Content -LiteralPath (Join-Path $output 'THIRD-PARTY-NOTICES.txt') -Encoding utf8NoBOM
 $firmwareZip = Join-Path $output "TallyPager-Firmware-M5StickC-Plus2-$version.zip"
-$hotspotZip = Join-Path $output "TallyPager-Firmware-WLAN-Bruecke-M5StickC-Plus2-$version.zip"
 $manifest = Join-Path $firmwarePackage 'manifest.json'
 
 function Write-M5FirmwarePackage($environment, $board, $destination) {
@@ -59,7 +58,6 @@ function Write-M5FirmwarePackage($environment, $board, $destination) {
     Compress-Archive -LiteralPath $files -DestinationPath $destination -Force
 }
 Write-M5FirmwarePackage 'tallypager-pilot' 'm5stick-cplus2' $firmwareZip
-Write-M5FirmwarePackage 'tallypager-hotspot' 'm5stick-cplus2-hotspot' $hotspotZip
 
 $esp8266Image = Join-Path $firmwareBuild 'tallypager-esp8266-base/firmware.bin'
 $esp8266Zip = Join-Path $output "TallyPager-Firmware-ESP8266-$version.zip"
@@ -81,7 +79,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Windows-Build fehlgeschlagen.' }
 
 $exe = Join-Path $output 'TallyPager-Windows-x64.exe'
 Copy-Item -LiteralPath (Join-Path $publish 'TallyPager.exe') -Destination $exe
-$releaseFiles = @($exe, $firmwareZip, $esp8266Zip, $hotspotZip)
+$releaseFiles = @($exe, $firmwareZip, $esp8266Zip)
 if ($Installer) {
     $compiler = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
     if (-not $compiler) {

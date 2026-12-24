@@ -61,7 +61,9 @@ internal sealed partial class MainWindow
             ShowBaseModes(null);
             ShowHotspot(null);
         };
-        Full(setupBase, Buttons(Action("Firmware lesen", async (_, _) => await InspectUsb(basePort, baseFirmware))));
+        basePort.SelectionChangeCommitted += async (_, _) => await InspectUsb(basePort, baseFirmware);
+        Full(setupBase, Buttons(Action("Firmware lesen", async (_, _) => await InspectUsb(basePort, baseFirmware)),
+            Action("Firmware auswählen …", async (_, _) => await ChooseAndFlash(basePort, baseFirmware, baseStatus))));
         Full(setupBase, baseFirmware);
         Row(setupBase, "Funkmodus", baseTransport);
         Row(setupBase, "Funkkanal", baseChannel);
@@ -74,15 +76,6 @@ internal sealed partial class MainWindow
             baseLink, restorePager));
         Full(setupBase, baseStatus);
         AddHotspotSetup(setupBase);
-        Heading(setupBase, "ESP8266-Funkbasis");
-        Full(setupBase, Buttons(Action("ESP8266-Firmware auswählen …", async (_, _) =>
-            await ChooseAndFlash(basePort, baseFirmware, baseStatus, FirmwareTarget.Esp8266))));
-        Full(setupBase, new Label
-        {
-            AutoSize = true, MaximumSize = new Size(700, 0),
-            Text = "ESP8266MOD mit 4 MB Flash. Ab Version 0.15.0 steht oben auch „ESP-NOW + WLAN + Mumble“ zur Wahl. " +
-                "Mit WLAN-Brücke Kanal 1, 6 oder 11 wählen. Im Kombimodus verwenden beide Funkwege diesen Kanal."
-        });
         AddWindowsBluetoothControls(setupBase);
     }
 
@@ -145,10 +138,13 @@ internal sealed partial class MainWindow
     private void ShowBaseModes(UsbStatus? status)
     {
         string previous = SelectedTransport(baseTransport);
-        string[] possible = status?.Board == "esp8266" ? ["espnow", Transport.Hotspot, Transport.Hybrid, Transport.Mumble] :
+        string[] possible = status?.Board == "esp8266" ? ["espnow", Transport.Mumble, Transport.Hotspot, Transport.Hybrid] :
             ["espnow", "espnow-lr", "ble"];
+        var firmware = status?.Firmware;
+        bool hasMumble = firmware?.AllowsBase(Transport.Mumble) == true;
         string[] modes = possible
-            .Where(mode => status is null || status.Firmware?.AllowsBase(mode) == true).ToArray();
+            .Where(mode => status is null || firmware?.AllowsBase(mode) == true)
+            .Where(mode => !hasMumble || mode == status?.Mode || mode is not (Transport.Hotspot or Transport.Hybrid)).ToArray();
         baseTransport.Items.Clear();
         baseTransport.Items.AddRange(modes.Select(mode => new ModeChoice(mode)).ToArray());
         baseTransport.Enabled = modes.Length > 0;
@@ -176,6 +172,8 @@ internal sealed partial class MainWindow
         if (busy || changingModes) return;
         if (picker.SelectedItem is not string port) { label.Text = "USB-Port auswählen."; return; }
         busy = true;
+        picker.Enabled = false;
+        label.Text = $"Gerät an {port} wird erkannt …";
         try { await ReadUsbFirmware(port, label); }
         catch (TimeoutException)
         {
@@ -184,7 +182,7 @@ internal sealed partial class MainWindow
             catch (Exception error) { label.Text = error.Message; }
         }
         catch (Exception error) { label.Text = error.Message; }
-        finally { busy = false; }
+        finally { picker.Enabled = true; busy = false; }
     }
 
     private async Task ConnectBase()

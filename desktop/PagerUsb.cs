@@ -21,7 +21,7 @@ internal sealed record UsbStatus(string Version, string Id, bool Configured, boo
         (HotspotSecurity == "open" ? CanConfigureHotspotSecurity && HotspotPassword == "" : PagerUsb.IsHotspotPassword(HotspotPassword));
     public string BoardName => Board switch
     {
-        "m5stick-cplus2" => Mode == Transport.Hotspot ? "M5StickC Plus2 · WLAN-Brücke" : "M5StickC Plus2",
+        "m5stick-cplus2" => Mode == Transport.Hotspot ? FirmwareCatalog.Name(FirmwareTarget.Hotspot) : "M5StickC Plus2",
         "esp8266" => "ESP8266MOD · Funkbasis ohne Display",
         _ => $"Anderes Gerät ({Board})"
     };
@@ -33,9 +33,8 @@ internal sealed record UsbHardware(FirmwareTarget? Target, string Description);
 
 internal static class PagerUsb
 {
-    public const string Version = "0.15.0";
+    public const string Version = "0.17.1";
     public const string Esp8266FirmwareFileName = "TallyPager-Firmware-ESP8266-" + Version + ".zip";
-    public const string HotspotFirmwareFileName = "TallyPager-Firmware-WLAN-Bruecke-M5StickC-Plus2-" + Version + ".zip";
     private const int StandardBaud = 115200, HotspotBaud = 460800;
     private const string StatusPrefix = "TP ";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);

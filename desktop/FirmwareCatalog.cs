@@ -3,7 +3,7 @@ namespace TallyPager;
 internal sealed record FirmwareChoice(FirmwareTarget Target, Version Version, string? LocalPath = null, GitHubRelease? Release = null)
 {
     public override string ToString() => $"{Version} · {(LocalPath is null ? "GitHub" : "Lokal")}" +
-        (Target == FirmwareTarget.Esp8266 && Version >= new Version(0, 15, 0) ? " · mit Mumble" : "");
+        (Target == FirmwareTarget.Esp8266 && Version == new Version(0, 15, 0) ? " · mit Mumble" : "");
 }
 
 internal static class FirmwareCatalog
@@ -21,7 +21,7 @@ internal static class FirmwareCatalog
     public static string Name(FirmwareTarget target) => target switch
     {
         FirmwareTarget.Pager => "M5StickC Plus2 · Pager und Funkbasis",
-        FirmwareTarget.Hotspot => "M5StickC Plus2 · WLAN-Brücke",
+        FirmwareTarget.Hotspot => "M5StickC Plus2 · Tally-WLAN (Altmodus)",
         FirmwareTarget.Esp8266 => "ESP8266MOD · USB-Funkbasis",
         _ => throw new ArgumentOutOfRangeException(nameof(target))
     };
@@ -51,7 +51,14 @@ internal static class FirmwareCatalog
         .Where(option => option.Target == target)
         .OrderByDescending(option => option.Version)
         .ThenBy(option => option.LocalPath is null)
-        .DistinctBy(option => option.Version)
+        .GroupBy(option => option.Version)
+        .Select(group =>
+        {
+            var preferred = group.First();
+            return preferred.Release is null && group.FirstOrDefault(item => item.Release is not null)?.Release is { } release
+                ? preferred with { Release = release }
+                : preferred;
+        })
         .ToArray();
 
     private static string[] FirmwareFiles(string directory)

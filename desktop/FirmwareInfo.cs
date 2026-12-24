@@ -10,6 +10,7 @@ internal sealed class FirmwareInfo
     public const string TallyLabels = "tally-labels";
     public const string DisplayPower = "display-power";
     public const string HotspotSecurity = "hotspot-security";
+    public const string Attention = "attention";
     private static readonly Dictionary<string, string> Known = new(StringComparer.Ordinal)
     {
         [Usb] = "USB-Einrichtung",
@@ -19,10 +20,11 @@ internal sealed class FirmwareInfo
         [Wifi] = "WLAN-Einstellungen",
         ["wifi-discovery"] = "WLAN-Suche",
         [RadioBase] = "Funkbasis",
-        [Transport.Hotspot] = "WLAN-Brücke per USB",
-        [Transport.Hybrid] = "WLAN-Brücke und ESP-NOW gleichzeitig",
+        [Transport.Hotspot] = "Tally-WLAN (Altmodus)",
+        [Transport.Hybrid] = "ESP-NOW + Tally-WLAN (Altmodus)",
         [Transport.Mumble] = "ESP-NOW, WLAN und Mumble über USB",
         [HotspotSecurity] = "WLAN-Schutz der Brücke einstellen",
+        [Attention] = "Gelbes Aufmerksamkeitssignal und Bestätigung",
         ["espnow"] = "ESP-NOW",
         ["espnow-lr"] = "ESP-NOW LR",
         ["ble"] = "BLE",

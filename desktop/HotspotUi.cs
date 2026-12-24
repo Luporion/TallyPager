@@ -14,6 +14,7 @@ internal sealed partial class MainWindow
     private readonly ComboBox mumbleServer = Choices();
     private readonly Label mumbleStatus = Notice();
     private UsbStatus? hotspotInfo;
+    private Control? hotspotSection, mumbleSection;
     private Button? applyHotspot, changeHotspotChannel, changeHotspotSecurity;
     private CheckBox? revealHotspotPassword, revealNewHotspotPassword;
 
@@ -24,10 +25,9 @@ internal sealed partial class MainWindow
 
     private void AddHotspotSetup(TableLayoutPanel parent)
     {
-        var grid = SetupSection(parent, "WLAN-Brücke");
-        SetupHint(grid, "Kamera-Pager verwenden WLAN + UDP und den Basis-Server 192.168.4.1. Bis zu vier WLAN-Geräte können sich anmelden.");
-        Full(grid, Buttons(Action("M5Stick-Brücken-Firmware auswählen …", async (_, _) =>
-            await ChooseAndFlash(basePort, baseFirmware, hotspotStatus, FirmwareTarget.Hotspot))));
+        var grid = SetupSection(parent, "Hotspot der Funkbasis");
+        hotspotSection = grid.Parent;
+        SetupHint(grid, "Der Hotspot verwendet Kanal 1, 6 oder 11. Im Kombimodus funken Hotspot und ESP-NOW auf demselben Kanal.");
         Row(grid, "WLAN-Name", hotspotName);
         revealHotspotPassword = PasswordReveal(hotspotPassword);
         Row(grid, "Aktuelles WLAN-Passwort", hotspotPassword, revealHotspotPassword);
@@ -47,10 +47,11 @@ internal sealed partial class MainWindow
         Full(grid, hotspotStatus);
         ShowHotspot(null);
 
-        var voice = SetupSection(parent, "Mumble über WLAN");
+        var voice = SetupSection(parent, "Mumble-Notfallmodus");
+        mumbleSection = voice.Parent;
         Row(voice, "Mumble-Server am PC", mumbleServer);
         RefreshMumbleServerAddresses([]);
-        SetupHint(voice, "Für den Funkmodus „ESP-NOW + WLAN + Mumble“. Handy mit dem WLAN der Funkbasis verbinden und in Mumble 192.168.4.1, Port 64738, eintragen. Der Mumble-Server läuft auf diesem Rechner.");
+        SetupHint(voice, "Im ESP82-Modus „ESP-NOW + WLAN + Mumble“ erreicht das Handy im Hotspot den Mumble-Server dieses PCs über 192.168.4.1, Port 64738.");
         Full(voice, mumbleStatus);
         RefreshMumbleStatus();
     }
@@ -68,9 +69,11 @@ internal sealed partial class MainWindow
     private void RefreshMumbleStatus()
     {
         var bridge = activeRadio;
+        if (mumbleSection is not null)
+            mumbleSection.Visible = hotspotInfo?.Mode == Transport.Mumble;
         mumbleServer.Enabled = bridge?.Mode != Transport.Mumble;
         if (bridge?.Mode != Transport.Mumble)
-            mumbleStatus.Text = "Bereit zum Einrichten mit ESP8266-Firmware ab 0.15.0.";
+            mumbleStatus.Text = "Funkbasis verbinden, um die Mumble-Weiterleitung zu starten.";
         else if (!bridge.Status.MumbleReady)
             mumbleStatus.Text = "Mumble konnte auf der Funkbasis nicht gestartet werden. Tally bleibt aktiv.";
         else
@@ -83,6 +86,8 @@ internal sealed partial class MainWindow
     private void ShowHotspot(UsbStatus? status)
     {
         hotspotInfo = Transport.Serves(status?.Mode, Transport.Hotspot) ? status : null;
+        if (hotspotSection is not null) hotspotSection.Visible = hotspotInfo is not null;
+        RefreshMumbleStatus();
         if (revealHotspotPassword is not null)
         {
             revealHotspotPassword.Checked = false;

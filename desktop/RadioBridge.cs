@@ -196,7 +196,7 @@ internal static class Transport
         "02468ace".Contains(address[1]) && address != "000000000000";
     public static string Name(string mode) => mode switch
     {
-        "espnow" => "ESP-NOW", "espnow-lr" => "ESP-NOW LR", "ble" => "BLE", Hotspot => "WLAN-Brücke",
-        Hybrid => "WLAN-Brücke + ESP-NOW", Mumble => "ESP-NOW + WLAN + Mumble", _ => "WLAN + UDP"
+        "espnow" => "ESP-NOW", "espnow-lr" => "ESP-NOW LR", "ble" => "BLE", Hotspot => "Tally-WLAN (Altmodus)",
+        Hybrid => "ESP-NOW + Tally-WLAN (Altmodus)", Mumble => "ESP-NOW + WLAN + Mumble", _ => "WLAN + UDP"
     };
 }

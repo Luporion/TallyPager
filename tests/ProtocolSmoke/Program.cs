@@ -70,6 +70,7 @@ try
     }
     Console.WriteLine("PASS UDP pairing, invalid signature, independent tally, Cue/Next, lost snapshot, clear and Core restart");
     TestAcknowledgements(settings);
+    TestAttention(settings);
     TestFirmwareCompatibility(settings);
     TestRadioBridge(settings);
     await TestHotspotBridge(settings);
@@ -106,8 +107,7 @@ try
             File.Delete(Path.Combine(settings, image.Name));
         }
         Console.WriteLine("PASS separate firmware package and image checksums");
-        await TestGitHubUpdate(settings, Path.GetFullPath(args[0]), args.Length > 1 ? Path.GetFullPath(args[1]) : null,
-            args.Length > 2 ? Path.GetFullPath(args[2]) : null);
+        await TestGitHubUpdate(settings, Path.GetFullPath(args[0]), args.Length > 1 ? Path.GetFullPath(args[1]) : null);
         if (args.Length > 1)
         {
             PagerUsb.LoadFirmware(args[1], null, target: FirmwareTarget.Esp8266);
@@ -121,10 +121,12 @@ try
         }
         if (args.Length > 2)
         {
-            PagerUsb.LoadFirmware(args[2], null, target: FirmwareTarget.Hotspot);
+            var old = FirmwareCatalog.FromFile(args[2], verify: true);
+            Check(old.Target == FirmwareTarget.Hotspot && old.Version < Version.Parse(PagerUsb.Version) &&
+                FirmwareChangelog.For(old).Contains("Tally-WLAN"), "Archived M5 package must still show its own changelog");
             try
             {
-                PagerUsb.LoadFirmware(args[2], null);
+                PagerUsb.LoadFirmware(args[2], null, old.Version.ToString());
                 throw new InvalidOperationException("Hotspot firmware must never be accepted as the standard pager firmware");
             }
             catch (InvalidDataException) { }
@@ -392,16 +394,33 @@ static async Task TestFirmwareCatalog(string settings)
         var payload = File.ReadAllBytes(archived);
         var asset = new GitHubAsset(1, oldName, payload.Length, "sha256:" + Convert.ToHexStringLower(SHA256.HashData(payload)), "uploaded");
         var release = new GitHubRelease($"v{old}", false, false, [asset]);
+        var legacy = new Version(0, 15, 0);
+        var previous = new GitHubRelease($"v{legacy}", false, false,
+            [asset with { Id = 2, Name = FirmwareCatalog.FileName(FirmwareTarget.Hotspot, legacy) },
+             asset with { Id = 3, Name = FirmwareCatalog.FileName(FirmwareTarget.Esp8266, legacy) }]);
         byte[] bad = [1, 2, 3];
         var broken = new GitHubRelease($"v{recent}", false, false, [asset with { Name = newName, Digest = "invalid" }]);
         int downloads = 0;
         using var client = new HttpClient(new FakeHttp(request => request.RequestUri!.Host == "api.github.com"
-            ? new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new[] { release, broken, release with { Draft = true } }, ProfileStore.Json)) }
+            ? new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new[] { release, broken, previous, release with { Draft = true } }, ProfileStore.Json)) }
             : new(HttpStatusCode.OK) { Content = new ByteArrayContent(++downloads == 1 ? bad : payload) }));
         var updater = new GitHubUpdates(client);
         var online = await updater.ListFirmware(CancellationToken.None);
-        Check(online is [{ Target: FirmwareTarget.Pager } entry] && entry.Version == old,
+        var entry = online.Single(item => item.Target == FirmwareTarget.Pager);
+        Check(online.Length == 3 && entry.Version == old,
             "Only a stable, verifiable older firmware must appear in the GitHub catalog");
+        var archive = FirmwareCatalog.ForTarget(FirmwareTarget.Hotspot, online).Single();
+        var mumbled = FirmwareCatalog.ForTarget(FirmwareTarget.Esp8266, online).Single();
+        Check(archive.Version == legacy && FirmwareChangelog.For(archive).Contains("Tally-WLAN") &&
+            mumbled.Version == legacy && FirmwareChangelog.For(mumbled).Contains("TCP und UDP"),
+            "Historical M5 hotspot and ESP8266 Mumble packages must have separate notes");
+        Check(FirmwareChangelog.For(new(FirmwareTarget.Pager, legacy)).Contains("Pager-Firmware") &&
+            FirmwareChangelog.For(new(FirmwareTarget.Esp8266, legacy)).Contains("Mumble"),
+            "Downloaded and offline packages must show notes specific to their target and version");
+        var standard = new FirmwareChoice(FirmwareTarget.Esp8266, Version.Parse(PagerUsb.Version));
+        Check(!standard.ToString().Contains("mit Mumble") &&
+            FirmwareCatalog.ForTarget(FirmwareTarget.Esp8266, [mumbled, standard])[0] == standard,
+            "The ESP-NOW package must be the default while the historical Mumble package stays selectable");
         var local = FirmwareCatalog.FindLocal(root, cache, releaseRoot);
         var choices = FirmwareCatalog.ForTarget(FirmwareTarget.Pager, online.Concat(local));
         Check(choices.Length == 2 && choices[0].Version == recent && choices[1].Version == old && choices.All(item => item.LocalPath is not null),
@@ -411,21 +430,21 @@ static async Task TestFirmwareCatalog(string settings)
             "The firmware selector must keep device families and roles separate");
         try
         {
-            await updater.DownloadFirmware(online[0], cache, CancellationToken.None);
+            await updater.DownloadFirmware(entry, cache, CancellationToken.None);
             throw new InvalidOperationException("A bad download was accepted");
         }
         catch (InvalidDataException) { }
         Check(!Directory.EnumerateFileSystemEntries(cache).Any(), "A failed download must not leave a cached package");
-        string downloaded = await updater.DownloadFirmware(online[0], cache, CancellationToken.None);
+        string downloaded = await updater.DownloadFirmware(entry, cache, CancellationToken.None);
         PagerUsb.LoadFirmware(downloaded, null, old.ToString(), FirmwareTarget.Pager);
-        Check(await updater.DownloadFirmware(online[0], cache, CancellationToken.None) == downloaded && downloads == 2,
+        Check(await updater.DownloadFirmware(entry, cache, CancellationToken.None) == downloaded && downloads == 2,
             "A verified older ZIP must be cached for future offline selection");
     }
     finally { Directory.Delete(root, recursive: true); }
     Console.WriteLine("PASS firmware catalog compatibility, newest selection, older download, validation and offline cache");
 }
 
-static async Task TestGitHubUpdate(string settings, string firmware, string? baseFirmware, string? hotspotFirmware)
+static async Task TestGitHubUpdate(string settings, string firmware, string? baseFirmware)
 {
     string exe = Path.Combine(Path.GetDirectoryName(firmware)!, GitHubUpdates.ExeName);
     if (!File.Exists(exe))
@@ -449,9 +468,6 @@ static async Task TestGitHubUpdate(string settings, string firmware, string? bas
     if (baseFirmware is not null)
         release = release with { Assets = [.. release.Assets, new(4, PagerUsb.Esp8266FirmwareFileName,
             new FileInfo(baseFirmware).Length, "sha256:" + Hash(baseFirmware), "uploaded")] };
-    if (hotspotFirmware is not null)
-        release = release with { Assets = [.. release.Assets, new(5, PagerUsb.HotspotFirmwareFileName,
-            new FileInfo(hotspotFirmware).Length, "sha256:" + Hash(hotspotFirmware), "uploaded")] };
     string root = Path.Combine(settings, "updates");
     var progress = new Progress<string>(_ => { });
     int executableDownloads = 0;
@@ -480,8 +496,6 @@ static async Task TestGitHubUpdate(string settings, string firmware, string? bas
             return new(HttpStatusCode.OK) { Content = new ByteArrayContent(sidecar) };
         if (uri.Host == "github.com" && name == PagerUsb.Esp8266FirmwareFileName && baseFirmware is not null)
             return new(HttpStatusCode.OK) { Content = new StreamContent(File.OpenRead(baseFirmware)) };
-        if (uri.Host == "github.com" && name == PagerUsb.HotspotFirmwareFileName && hotspotFirmware is not null)
-            return new(HttpStatusCode.OK) { Content = new StreamContent(File.OpenRead(hotspotFirmware)) };
         throw new InvalidOperationException($"Unexpected connection to {uri.Host}");
     }));
     var updater = new GitHubUpdates(client);
@@ -496,9 +510,8 @@ static async Task TestGitHubUpdate(string settings, string firmware, string? bas
         if (baseFirmware is not null)
             Check(Hash(Path.Combine(Path.GetDirectoryName(update.Executable)!, PagerUsb.Esp8266FirmwareFileName)) == Hash(baseFirmware),
                 "The optional headless firmware must be installed beside the Windows executable");
-        if (hotspotFirmware is not null)
-            Check(Hash(Path.Combine(Path.GetDirectoryName(update.Executable)!, PagerUsb.HotspotFirmwareFileName)) == Hash(hotspotFirmware),
-                "The optional hotspot firmware must be installed beside the Windows executable");
+        Check(!File.Exists(Path.Combine(Path.GetDirectoryName(update.Executable)!, GitHubUpdates.HotspotFirmwareName(version))),
+            "Updating to the standard bundle must not require or install a current M5 hotspot package");
         var repeat = await updater.Download(found, root, progress, CancellationToken.None);
         Check(repeat == update && executableDownloads == 1, "An already verified update must not be downloaded again");
         try
@@ -833,16 +846,16 @@ static async Task TestMumbleRelay()
         RadioBridge.Format(Transport.Mumble, mac, "TP1|test", "espnow") == $"TP LINK {mac} TP1|test" &&
         RadioBridge.Format(Transport.Mumble, endpoint, "TP1|test", Transport.Hotspot) == $"TP WIFI {endpoint} TP1|test",
         "Mumble mode must preserve both Tally transports");
-    var status = PagerUsb.ParseStatus($$"""TP {"version":"{{PagerUsb.Version}}","id":"{{mac}}","board":"esp8266","baseRole":true,"mode":"espnow-mumble","radioReady":true,"mumbleReady":true,"features":["radio-base","hotspot","espnow","espnow-hotspot","espnow-mumble"]}""");
+    var status = PagerUsb.ParseStatus($$"""TP {"version":"0.15.0","id":"{{mac}}","board":"esp8266","baseRole":true,"mode":"espnow-mumble","radioReady":true,"mumbleReady":true,"features":["radio-base","hotspot","espnow","espnow-hotspot","espnow-mumble"]}""");
     Check(status is { MumbleReady: true } && RadioBridge.CanConnect(status) &&
         FirmwareCatalog.CompatibleTargets(FirmwareTarget.Esp8266).Contains(FirmwareTarget.Esp8266) &&
         new FirmwareChoice(FirmwareTarget.Esp8266, new(0, 15, 0)).ToString().Contains("mit Mumble") &&
         !new FirmwareChoice(FirmwareTarget.Esp8266, new(0, 14, 0)).ToString().Contains("mit Mumble"),
         "A Mumble-capable firmware must be visible and a legacy package must keep its label");
-    var listener = new TcpListener(IPAddress.Loopback, 0);
+    using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+    int port = ((IPEndPoint)udp.Client.LocalEndPoint!).Port;
+    var listener = new TcpListener(IPAddress.Loopback, port);
     listener.Start();
-    int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-    using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
     using var relay = new MumbleRelay(IPAddress.Loopback, port);
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
     long Now() => Environment.TickCount64;
@@ -1163,6 +1176,47 @@ static async Task TestWifiDiscovery(string settings)
     Response($"TP1|cfg_info|{id}|{managementSession}|0.6.0|192.168.3.4|5061676572||{wire[4]}|applied");
     Check((await change.WaitAsync(TimeSpan.FromSeconds(1))).Result == "applied", "Management response was ignored");
     Console.WriteLine("PASS signed WLAN discovery and configuration without an active tally session");
+}
+
+static void TestAttention(string settings)
+{
+    using var core = new PilotCore(settings, 0);
+    using var stick = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+    string key = core.Devices.Single(pager => pager.Id == id).Key;
+    string session = Connect(stick, core, key, new string('b', 32));
+    void Receive(string body) => Send(stick, core, body, Tag(body, key));
+    Receive($"TP1|seen|{id}|{session}|1|80");
+    core.Tick();
+    Check(core.SignalAttention([id]) == 0, "Attention requires supported connected firmware");
+    Receive($"TP1|firmware|{id}|{session}|{PagerUsb.Version}|attention");
+    core.Tick();
+    Check(!core.AttentionOnChat && !core.AttentionRequiresAck, "Automatic attention and confirmation must default to off");
+
+    string[] ReadSignal()
+    {
+        for (int attempt = 0; attempt < 12; attempt++)
+        {
+            var frame = Read(stick, core, key);
+            if (frame[1] == "attention") return frame;
+        }
+        throw new TimeoutException("The Core did not send an attention signal");
+    }
+
+    Check(core.SignalAttention([id]) == 1, "Manual attention must target the selected pager");
+    Check(ReadSignal() is [_, "attention", _, _, "1", "1", "0"], "Expected automatic expiry for the default indicator");
+    core.AttentionOnChat = core.FullScreenAttention = core.AttentionRequiresAck = true;
+    core.SetPreview(id, new(3, 1, "Bitte auf die Regie achten", "", ChatId: new string('c', 32)));
+    Check(ReadSignal() is [_, "attention", _, _, "2", "2", "1"], "New chat must carry the selected attention style and confirmation");
+    int confirmations = 0;
+    core.AttentionAcknowledged += _ => confirmations++;
+    Receive($"TP1|attention_ack|{id}|{session}|1");
+    core.Tick();
+    Check(confirmations == 0, "A stale acknowledgement must not clear current attention");
+    Receive($"TP1|attention_ack|{id}|{session}|2");
+    Receive($"TP1|attention_ack|{id}|{session}|2");
+    core.Tick();
+    Check(confirmations == 1, "The concurrent chat signal must be confirmed exactly once");
+    Console.WriteLine("PASS attention capability gating, manual alert, automatic chat alert and session-bound confirmation");
 }
 
 static void TestAcknowledgements(string settings)

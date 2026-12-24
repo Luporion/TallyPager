@@ -63,7 +63,7 @@ internal sealed partial class MainWindow
     {
         using var dialog = new Form
         {
-            Text = "Firmware auswählen", ClientSize = new Size(640, 320), MinimumSize = new Size(550, 300),
+            Text = "Firmware auswählen", ClientSize = new Size(640, 440), MinimumSize = new Size(550, 390),
             StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false, MinimizeBox = false, MaximizeBox = false, Font = Font
         };
         var grid = Grid(dialog, $"{port} · {description}");
@@ -72,6 +72,11 @@ internal sealed partial class MainWindow
         var versions = Choices();
         var status = Notice();
         status.MaximumSize = new Size(570, 0);
+        var changelog = new TextBox
+        {
+            Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Height = 120,
+            BackColor = SystemColors.Window
+        };
         var custom = Action("Eigenes ZIP auswählen …");
         var flash = Action("Firmware flashen");
         var close = Action("Abbrechen");
@@ -80,6 +85,7 @@ internal sealed partial class MainWindow
         Row(grid, "Firmware-Art", kinds);
         Row(grid, "Version", versions);
         Full(grid, status);
+        Row(grid, "Firmware-Changelog", changelog);
         Full(grid, Buttons(custom, flash, close));
 
         var targets = FirmwareCatalog.CompatibleTargets(device);
@@ -93,14 +99,20 @@ internal sealed partial class MainWindow
         string releaseRoot = UpdateRoot(app, Version.Parse(PagerUsb.Version));
 
         FirmwareTarget Target() => targets[Math.Max(0, kinds.SelectedIndex)];
+        bool LeavesEspHotspot(FirmwareChoice choice) =>
+            installed?.Board == "esp8266" && Transport.Serves(installed.Mode, Transport.Hotspot) &&
+            choice.Target == FirmwareTarget.Esp8266 && choice.Version >= new Version(0, 16, 0);
 
         void RefreshStatus()
         {
             var choice = versions.SelectedItem as FirmwareChoice;
             flash.Enabled = !loading && choice is not null;
+            changelog.Text = choice is null ? "" : FirmwareChangelog.For(choice).ReplaceLineEndings();
             status.Text = catalogStatus;
             if (choice is not null && choice.Version < installedVersion)
                 status.Text += "\nDowngrade. Prüfe anschließend die Einstellungen und benötigten Funktionen des Geräts.";
+            else if (choice is not null && LeavesEspHotspot(choice))
+                status.Text += "\nDiese Version wechselt zu reinem ESP-NOW. Prüfe anschließend die Funkadresse der Basis.";
             else if (!loading && choice is null)
                 status.Text += "\nFür diese Firmware-Art ist kein Paket verfügbar.";
         }
@@ -162,7 +174,8 @@ internal sealed partial class MainWindow
                 options.Insert(0, imported);
                 kinds.SelectedIndex = index;
                 FillVersions();
-                versions.SelectedItem = imported;
+                versions.SelectedItem = versions.Items.OfType<FirmwareChoice>()
+                    .FirstOrDefault(choice => choice.LocalPath == imported.LocalPath);
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
             {
@@ -175,6 +188,9 @@ internal sealed partial class MainWindow
             if (choice.Version < installedVersion && MessageBox.Show(dialog,
                 $"Version {installed!.Version} durch die ältere Version {choice.Version} auf {port} ersetzen?",
                 "Firmware-Downgrade", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (LeavesEspHotspot(choice) && MessageBox.Show(dialog,
+                "Der ESP8266 startet danach als ESP-NOW-Basis. Das WLAN und die Mumble-Weiterleitung fallen weg. ESP-NOW-Pager aus dem Kombimodus brauchen anschließend die angezeigte Funkadresse der Basis. Jetzt flashen?",
+                "Wechsel zu ESP-NOW", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             selected = choice;
             dialog.DialogResult = DialogResult.OK;
         };

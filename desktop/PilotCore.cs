@@ -72,6 +72,11 @@ internal sealed class PilotCore : IDisposable
     private IRadioBridge? radio;
     private IRadioBridge? bluetooth;
     private long lastBroadcast;
+    public bool AttentionOnChat { get; set; }
+    public bool FullScreenAttention { get; set; }
+    public bool AttentionRequiresAck { get; set; }
+    public event Action<string>? AttentionAcknowledged;
+    private sealed record Attention(uint Number, bool FullScreen, bool RequireAck, long Until);
 
     private sealed record Peer(IPEndPoint? Ip, IRadioBridge? Bridge = null, string? Address = null, string? TransportRoute = null)
     {
@@ -130,6 +135,8 @@ internal sealed class PilotCore : IDisposable
         public int? StateAge { get; set; }
         public bool Paused { get; set; }
         public bool CanAck { get; set; }
+        public uint AttentionCounter { get; set; }
+        public Attention? PendingAttention { get; set; }
         public DateTimeOffset? SentAt { get; set; }
         public DateTimeOffset? ReceivedAt { get; set; }
         public DateTimeOffset? AcknowledgedAt { get; set; }
@@ -281,10 +288,32 @@ internal sealed class PilotCore : IDisposable
         var link = devices[id];
         if (link.Preview == preview && link.Paused == paused) return;
         if (link.Preview.ChatId != preview.ChatId)
+        {
             link.SentAt = link.ReceivedAt = link.AcknowledgedAt = null;
+            if (AttentionOnChat && !paused && !preview.Test && preview.ChatId.Length > 0 && preview.Chat.Length > 0)
+                QueueAttention(link);
+        }
         link.Preview = preview;
         link.Paused = paused;
         link.PreviewSequence = SendState(link);
+    }
+
+    private void QueueAttention(Link link) => link.PendingAttention = new(++link.AttentionCounter,
+        FullScreenAttention, AttentionRequiresAck, Environment.TickCount64 + (AttentionRequiresAck ? 120_000 : 5_000));
+
+    public int SignalAttention(IEnumerable<string> ids)
+    {
+        int sent = 0;
+        long now = Environment.TickCount64;
+        foreach (string id in ids)
+        {
+            if (!devices.TryGetValue(id, out var link) || link.Paused || link.Active is null ||
+                now - link.SeenAt >= 5000 || link.Firmware?.Supports(FirmwareInfo.Attention) != true) continue;
+            QueueAttention(link);
+            SendState(link);
+            sent++;
+        }
+        return sent;
     }
 
     public void Tick()
@@ -558,6 +587,13 @@ internal sealed class PilotCore : IDisposable
         {
             if (fields is [_, "caps", _, _, "ack"])
                 link.CanAck = true;
+            else if (fields is [_, "attention_ack", _, _, var attention] && link.PendingAttention is { RequireAck: true } pendingAttention &&
+                uint.TryParse(attention, out uint confirmed) && confirmed == pendingAttention.Number)
+            {
+                link.PendingAttention = null;
+                Diagnostics.Add(link.Pager.Name, "Aufmerksamkeit", "Am Stick bestätigt");
+                AttentionAcknowledged?.Invoke(link.Pager.Name);
+            }
             else if (fields is [_, "presented", _, _, var presentation] &&
                 uint.TryParse(presentation, out uint shown) && shown > link.PresentationSeen && shown <= link.Sequence)
                 link.PresentationSeen = shown;
@@ -690,6 +726,13 @@ internal sealed class PilotCore : IDisposable
             Send(link, active.Endpoint, presentation);
         }
         if (preview.ChatId.Length > 0) link.SentAt ??= DateTimeOffset.UtcNow;
+        if (link.PendingAttention is { } attention)
+        {
+            if (Environment.TickCount64 >= attention.Until) link.PendingAttention = null;
+            else if (link.Firmware?.Supports(FirmwareInfo.Attention) == true)
+                Send(link, active.Endpoint, FormattableString.Invariant(
+                    $"TP1|attention|{link.Pager.Id}|{active.Session}|{attention.Number}|{(attention.FullScreen ? 2 : 1)}|{(attention.RequireAck ? 1 : 0)}"));
+        }
         return link.Sequence;
     }
 

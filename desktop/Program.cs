@@ -108,9 +108,10 @@ internal sealed partial class MainWindow : Form
         BackColor = Color.FromArgb(241, 245, 249);
         ForeColor = Color.FromArgb(22, 34, 49);
 
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 1, RowCount = 5 };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 1, RowCount = 6 };
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 165));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -143,14 +144,15 @@ internal sealed partial class MainWindow : Form
         displayPower.Click += (_, _) => OpenDisplayPower();
         deviceActions.Controls.Add(InlineButtons(displayPower, Action("Funkmodus wechseln …", (_, _) => OpenRemoteModes())), 1, 0);
         layout.Controls.Add(deviceActions, 0, 2);
-        layout.Controls.Add(tabs, 0, 3);
-        layout.Controls.Add(NetworkFooter(), 0, 4);
+        layout.Controls.Add(CreateBatteryWarningBanner(), 0, 3);
+        layout.Controls.Add(tabs, 0, 4);
+        layout.Controls.Add(NetworkFooter(), 0, 5);
         Controls.Add(layout);
 
         (string Title, int Width)[] deviceColumns =
         [
             ("Stick", 82), ("Modus", 94), ("Innen", 62), ("Außen", 62), ("Verbindung", 83), ("WLAN", 73),
-            ("RTT", 44), ("Akku", 42), ("Anzeige", 62), ("Chat", 55), ("Firmware", 70), ("Adresse", 122)
+            ("RTT", 44), ("Akku", 56), ("Anzeige", 62), ("Chat", 55), ("Firmware", 70), ("Adresse", 122)
         ];
         foreach (var (title, width) in deviceColumns)
         {
@@ -209,6 +211,8 @@ internal sealed partial class MainWindow : Form
             Action("Chat und Next leeren", (_, _) => SendText(true, true, clear: true))));
         Full(grid, chatStatus);
         Full(grid, requireManualAck);
+        AddAttentionControls(grid);
+        AddBatteryWarningSettings(grid);
         AddManualTally(grid);
         Row(grid, "Schnelltext", favorite, InlineButtons(Action("Übernehmen", (_, _) => LoadQuick()),
             Action("Direkt senden", (_, _) =>
@@ -302,6 +306,7 @@ internal sealed partial class MainWindow : Form
         Row(grid, "USB-Anschluss", ports, Action("Ports suchen", (_, _) => ScanPorts()));
         Full(grid, usbPortStatus);
         ports.SelectedIndexChanged += (_, _) => usbFirmware.Text = "";
+        ports.SelectionChangeCommitted += async (_, _) => await InspectUsb(ports, usbFirmware);
         Full(grid, Buttons(Action("Firmware lesen", async (_, _) => await InspectUsb(ports, usbFirmware)),
             Action("Stick auslesen", async (_, _) => await InspectDeviceSettings())));
         var templates = SetupSection(grid, "Vorlagen");
@@ -718,6 +723,7 @@ internal sealed partial class MainWindow : Form
 
     private void RefreshRows()
     {
+        bool batteryFlash = Environment.TickCount64 / 500 % 2 == 0;
         foreach (var status in core.Statuses())
         {
             if (!rows.TryGetValue(status.Id, out var row))
@@ -741,7 +747,7 @@ internal sealed partial class MainWindow : Form
                 LayerStatus(status.Online, status.View.Inside, status.View.InsideSource),
                 LayerStatus(status.Online, status.View.Outside, status.View.OutsideSource),
                 connection, status.Rssi is int rssi ? $"{WifiBars(rssi)}/4 · {rssi} dBm" : "—",
-                status.Rtt is int rtt ? $"{rtt} ms" : "—", status.Online && status.Battery is int battery ? $"{battery} %" : "—",
+                status.Rtt is int rtt ? $"{rtt} ms" : "—", UpdateBattery(status, row.Cells["Akku"], batteryFlash),
                 status.PreviewReceived ? "Bestätigt" : "—", OperatorSession.Delivery(status),
                 status.Firmware?.ShortVersion ?? "—", status.Address ?? "—"];
             for (int i = 0; i < values.Length; i++)

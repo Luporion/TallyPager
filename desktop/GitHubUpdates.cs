@@ -11,7 +11,7 @@ namespace TallyPager;
 
 internal sealed record GitHubAsset(long Id, string Name, long Size, string? Digest, string State);
 internal sealed record GitHubRelease([property: JsonPropertyName("tag_name")] string Tag,
-    bool Draft, bool Prerelease, GitHubAsset[] Assets);
+    bool Draft, bool Prerelease, GitHubAsset[] Assets, string? Body = null);
 internal sealed record InstalledUpdate(string Executable, string Firmware, string ExeHash);
 
 internal sealed class GitHubUpdates(HttpClient client)
